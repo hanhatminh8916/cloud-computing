@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: masterDataService
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5436/manager_master_data}
+    username: ${SPRING_DATASOURCE_USERNAME:app}
+    password: ${SPRING_DATASOURCE_PASSWORD:app}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    open-in-view: false
+
+server:
+  port: 8096
+
+security:
+  sso:
+    cognito:
+      admin-enabled: ${COGNITO_ADMIN_ENABLED:false}
+      user-pool-id: ${COGNITO_USER_POOL_ID:}
+      client-secret: ${COGNITO_CLIENT_SECRET:}
+      region: ${COGNITO_REGION:us-east-1}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+  prometheus:
+    metrics:
+      export:
+        enabled: true
+
+logging:
+  level:
+    root: INFO
+  logstash:
+    host: ${LOGSTASH_HOST:localhost}
+    port: ${LOGSTASH_PORT:5000}

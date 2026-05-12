@@ -1,0 +1,22 @@
+{
+  "agent1": {
+    "order-service": 1,
+    "revenue-service": 1,
+    "product-service": 1,
+    "inventory-service": 1
+  },
+  "agent2": {
+    "order-service": 1,
+    "revenue-service": 1,
+    "product-service": 1,
+    "inventory-service": 1
+  },
+  "manager": {
+    "central-api-gateway": 2,
+    "data-aggregation-service": 2,
+    "agent2-web": 1,
+    "manager-web": 1,
+    "master-data-service": 1,
+    "agent1-web": 1
+  }
+}

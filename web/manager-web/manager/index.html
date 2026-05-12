@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manager Central Warehouse</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+  <!-- <link rel="stylesheet" href="/web/agent1-web/agent1/styles.css" /> -->
+</head>
+<body>
+  <main class="shell">
+    <header class="hero">
+      <p class="pill">MANAGER HUB</p>
+      <h1>Kho tong quan ly ton kho agent1 + agent2</h1>
+      <p class="lead">Giao dien trung tam de quan sat tong luong vat lieu, theo doi trang thai tenant, va mo phong kich hoat/vo hieu hoa agent1 tren cung mot he thong SSO.</p>
+      <div class="identity">
+        <div>
+          <p class="k">SSO user</p>
+          <p id="sso-user" class="v">manager.admin</p>
+        </div>
+        <div>
+          <p class="k">Role</p>
+          <p id="sso-role" class="v">MANAGER</p>
+        </div>
+      </div>
+    </header>
+
+    <section class="cards">
+      <article class="card">
+        <p class="k">Tong SKU</p>
+        <p id="sku-total" class="big">0</p>
+      </article>
+      <article class="card">
+        <p class="k">Tong so luong</p>
+        <p id="quantity-total" class="big">0</p>
+      </article>
+      <article class="card">
+        <p class="k">Agent1 quantity</p>
+        <p id="agent1-total" class="big">0</p>
+      </article>
+      <article class="card">
+        <p class="k">Agent2 quantity</p>
+        <p id="agent2-total" class="big">0</p>
+      </article>
+    </section>
+
+    <section class="split">
+      <article class="card">
+        <h2>Tong hop ton kho theo SKU</h2>
+        <table>
+          <thead>
+            <tr><th>SKU</th><th>Ten vat lieu</th><th>Agent1</th><th>Agent2</th><th>Tong</th></tr>
+          </thead>
+          <tbody id="summary-table"></tbody>
+        </table>
+      </article>
+      <aside class="card control">
+        <h2>Tenant control</h2>
+        <p class="muted">Khi khong dung agent1 nua, manager co the khoa tenant va chan toan bo thao tac tai dai ly 1.</p>
+        <div class="tenant-box">
+          <p>Agent1 status: <strong id="agent1-status">ACTIVE</strong></p>
+          <div class="button-row">
+            <button id="agent1-disable" class="danger">Disable agent1</button>
+            <button id="agent1-enable" class="safe">Enable agent1</button>
+          </div>
+        </div>
+        <div class="tenant-box">
+          <p>Agent2 status: <strong id="agent2-status">ACTIVE</strong></p>
+          <div class="button-row">
+            <button id="agent2-disable" class="danger">Disable agent2</button>
+            <button id="agent2-enable" class="safe">Enable agent2</button>
+          </div>
+        </div>
+        <button id="refresh-data" class="primary">Refresh dashboard</button>
+        <p class="tiny">Dashboard dang goi API gateway de tong hop du lieu va cap nhat trang thai tenant. Khi bat SSO Cognito, manager role se duoc ap dung cho thao tac disable/enable.</p>
+      </aside>
+    </section>
+
+    <section class="card bars-panel">
+      <h2>So sanh ton kho theo SKU</h2>
+      <div id="bars" class="bars"></div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

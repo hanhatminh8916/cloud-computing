@@ -1,0 +1,336 @@
+# =============================================================================
+# manager — Central API Gateway  (port 8090)
+# ConfigMap + Deployment + Service + HPA + Ingress (AWS ALB)
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: central-api-gateway-config
+  namespace: manager
+data:
+  application.yml: |
+    server:
+      port: ${SERVER_PORT:8090}
+    spring:
+      application:
+        name: central-api-gateway
+      security:
+        oauth2:
+          resourceserver:
+            jwt:
+              issuer-uri: ${COGNITO_ISSUER_URI:}
+      datasource:
+        url: ${SPRING_DATASOURCE_URL}
+        username: ${SPRING_DATASOURCE_USERNAME}
+        password: ${SPRING_DATASOURCE_PASSWORD}
+        hikari:
+          connection-timeout: 20000
+          maximum-pool-size: 5
+          minimum-idle: 1
+      jpa:
+        hibernate:
+          ddl-auto: update
+        show-sql: false
+        open-in-view: false
+    management:
+      endpoints:
+        web:
+          exposure:
+            include: health,info,prometheus,metrics
+      endpoint:
+        health:
+          show-details: always
+          probes:
+            enabled: true
+      metrics:
+        tags:
+          application: ${spring.application.name}
+          cluster: ${APP_CLUSTER:local}
+        export:
+          prometheus:
+            enabled: true
+    logging:
+      logstash:
+        host: ${LOGSTASH_HOST:localhost}
+        port: ${LOGSTASH_PORT:5000}
+    app:
+      cluster: ${APP_CLUSTER:manager}
+    gateway:
+      routes:
+        agent1:
+          product-base-url: ${AGENT1_PRODUCT_BASE_URL:http://product-service.agent1.svc.cluster.local:8084}
+          inventory-base-url: ${AGENT1_INVENTORY_BASE_URL:http://inventory-service.agent1.svc.cluster.local:8081}
+        agent2:
+          product-base-url: ${AGENT2_PRODUCT_BASE_URL:http://product-service.agent2.svc.cluster.local:8184}
+          inventory-base-url: ${AGENT2_INVENTORY_BASE_URL:http://inventory-service.agent2.svc.cluster.local:8181}
+        manager:
+          master-data-base-url: ${MASTER_DATA_SERVICE_BASE_URL:http://master-data-service.manager.svc.cluster.local:8096}
+    security:
+      sso:
+        enabled: ${SSO_ENABLED:false}
+        cognito:
+          issuer-uri: ${COGNITO_ISSUER_URI:}
+          user-pool-id: ${COGNITO_USER_POOL_ID:}
+          client-id: ${COGNITO_CLIENT_ID:}
+          client-secret: ${COGNITO_CLIENT_SECRET:}
+          region: ${COGNITO_REGION:us-east-1}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: central-api-gateway
+  namespace: manager
+  labels:
+    app: central-api-gateway
+    cluster: manager
+    version: v1
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: central-api-gateway
+  template:
+    metadata:
+      labels:
+        app: central-api-gateway
+        cluster: manager
+        version: v1
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8090"
+    spec:
+      serviceAccountName: manager-service-account
+      containers:
+        - name: central-api-gateway
+          image: <ECR_REGISTRY>/manager-central-api-gateway:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8090
+              protocol: TCP
+          env:
+            - name: SERVER_PORT
+              value: "8090"
+            - name: APP_CLUSTER
+              value: manager
+            - name: LOGSTASH_HOST
+              value: logstash.monitoring.svc.cluster.local
+            - name: LOGSTASH_PORT
+              value: "5000"
+            - name: AGENT1_PRODUCT_BASE_URL
+              value: http://product-service.agent1.svc.cluster.local:8084
+            - name: AGENT1_INVENTORY_BASE_URL
+              value: http://inventory-service.agent1.svc.cluster.local:8081
+            - name: AGENT2_PRODUCT_BASE_URL
+              value: http://product-service.agent2.svc.cluster.local:8184
+            - name: AGENT2_INVENTORY_BASE_URL
+              value: http://inventory-service.agent2.svc.cluster.local:8181
+            - name: MASTER_DATA_SERVICE_BASE_URL
+              value: http://master-data-service.manager.svc.cluster.local:8096
+            - name: SSO_ENABLED
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: sso-enabled
+                  optional: true
+            - name: COGNITO_ISSUER_URI
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-issuer-uri
+                  optional: true
+            - name: COGNITO_USER_POOL_ID
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-user-pool-id
+                  optional: true
+            - name: COGNITO_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-client-id
+                  optional: true
+            - name: COGNITO_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-client-secret
+                  optional: true
+            - name: COGNITO_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-region
+                  optional: true
+            - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+              value: file:/config/
+            - name: SPRING_DATASOURCE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: gateway-datasource-url
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: db-username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: db-password
+          volumeMounts:
+            - name: config-volume
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8090
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8090
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 3
+            timeoutSeconds: 5
+      volumes:
+        - name: config-volume
+          configMap:
+            name: central-api-gateway-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: central-api-gateway
+  namespace: manager
+  labels:
+    app: central-api-gateway
+    cluster: manager
+spec:
+  selector:
+    app: central-api-gateway
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+      protocol: TCP
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: central-api-gateway-hpa
+  namespace: manager
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: central-api-gateway
+  minReplicas: 2
+  maxReplicas: 5
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80
+---
+# =============================================================================
+# Ingress — AWS ALB via AWS Load Balancer Controller
+# Prerequisites:
+#   helm repo add eks https://aws.github.io/eks-charts
+#   helm install aws-load-balancer-controller eks/aws-load-balancer-controller \
+#     -n kube-system \
+#     --set clusterName=<CLUSTER_NAME> \
+#     --set serviceAccount.create=false \
+#     --set serviceAccount.name=aws-load-balancer-controller
+#
+# Replace <ACM_CERT_ARN> with your ACM certificate ARN.
+# For NGINX Ingress Controller instead, remove ALB annotations and set:
+#   kubernetes.io/ingress.class: nginx
+# =============================================================================
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: central-api-gateway-ingress
+  namespace: manager
+  annotations:
+    # AWS ALB annotations
+    kubernetes.io/ingress.class: alb
+    alb.ingress.kubernetes.io/scheme: internet-facing
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTP": 80}]'
+    alb.ingress.kubernetes.io/healthcheck-path: /actuator/health
+    alb.ingress.kubernetes.io/healthcheck-interval-seconds: "15"
+    alb.ingress.kubernetes.io/healthy-threshold-count: "2"
+    alb.ingress.kubernetes.io/unhealthy-threshold-count: "3"
+    alb.ingress.kubernetes.io/load-balancer-attributes: idle_timeout.timeout_seconds=60
+    alb.ingress.kubernetes.io/tags: Environment=production,Project=manager-microservices
+spec:
+  rules:
+    - http:
+        paths:
+          - path: /agent1
+            pathType: Prefix
+            backend:
+              service:
+                name: agent1-web
+                port:
+                  number: 80
+          - path: /agent2
+            pathType: Prefix
+            backend:
+              service:
+                name: agent2-web
+                port:
+                  number: 80
+          - path: /manager
+            pathType: Prefix
+            backend:
+              service:
+                name: manager-web
+                port:
+                  number: 80
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: central-api-gateway
+                port:
+                  number: 8090
+          - path: /actuator
+            pathType: Prefix
+            backend:
+              service:
+                name: central-api-gateway
+                port:
+                  number: 8090
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: manager-web
+                port:
+                  number: 80

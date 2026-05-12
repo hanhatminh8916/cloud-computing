@@ -1,0 +1,8 @@
+FROM nginx:1.27-alpine
+
+ARG APP_DIR
+WORKDIR /usr/share/nginx/html
+
+COPY ${APP_DIR}/ /usr/share/nginx/html/
+
+EXPOSE 80

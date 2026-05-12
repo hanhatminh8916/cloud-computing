@@ -1,0 +1,217 @@
+# =============================================================================
+# manager — Master Data Service  (port 8096)
+# ConfigMap + Deployment + Service + HPA
+# =============================================================================
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: master-data-service-config
+  namespace: manager
+data:
+  application.yml: |
+    server:
+      port: ${SERVER_PORT:8096}
+    spring:
+      application:
+        name: master-data-service
+      datasource:
+        url: ${SPRING_DATASOURCE_URL}
+        username: ${SPRING_DATASOURCE_USERNAME}
+        password: ${SPRING_DATASOURCE_PASSWORD}
+        hikari:
+          connection-timeout: 20000
+          maximum-pool-size: 10
+          minimum-idle: 2
+      jpa:
+        hibernate:
+          ddl-auto: update
+        show-sql: false
+        open-in-view: false
+    management:
+      endpoints:
+        web:
+          exposure:
+            include: health,info,prometheus,metrics
+      endpoint:
+        health:
+          show-details: always
+          probes:
+            enabled: true
+      metrics:
+        tags:
+          application: ${spring.application.name}
+          cluster: ${APP_CLUSTER:local}
+        export:
+          prometheus:
+            enabled: true
+    logging:
+      logstash:
+        host: ${LOGSTASH_HOST:localhost}
+        port: ${LOGSTASH_PORT:5000}
+    app:
+      cluster: ${APP_CLUSTER:manager}
+    security:
+      sso:
+        cognito:
+          admin-enabled: ${COGNITO_ADMIN_ENABLED:false}
+          user-pool-id: ${COGNITO_USER_POOL_ID:}
+          client-secret: ${COGNITO_CLIENT_SECRET:}
+          region: ${COGNITO_REGION:us-east-1}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: master-data-service
+  namespace: manager
+  labels:
+    app: master-data-service
+    cluster: manager
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: master-data-service
+  template:
+    metadata:
+      labels:
+        app: master-data-service
+        cluster: manager
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8096"
+    spec:
+      serviceAccountName: manager-service-account
+      containers:
+        - name: master-data-service
+          image: <ECR_REGISTRY>/manager-master-data-service:latest
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8096
+              protocol: TCP
+          env:
+            - name: SERVER_PORT
+              value: "8096"
+            - name: APP_CLUSTER
+              value: manager
+            - name: LOGSTASH_HOST
+              value: logstash.monitoring.svc.cluster.local
+            - name: LOGSTASH_PORT
+              value: "5000"
+            - name: COGNITO_ADMIN_ENABLED
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-admin-enabled
+                  optional: true
+            - name: COGNITO_USER_POOL_ID
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-user-pool-id
+                  optional: true
+            - name: COGNITO_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-client-secret
+                  optional: true
+            - name: COGNITO_REGION
+              valueFrom:
+                secretKeyRef:
+                  name: manager-sso-secret
+                  key: cognito-region
+                  optional: true
+            - name: SPRING_CONFIG_ADDITIONAL_LOCATION
+              value: file:/config/
+            - name: SPRING_DATASOURCE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: master-data-datasource-url
+            - name: SPRING_DATASOURCE_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: db-username
+            - name: SPRING_DATASOURCE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: manager-db-secret
+                  key: db-password
+          volumeMounts:
+            - name: config-volume
+              mountPath: /config
+              readOnly: true
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 400m
+              memory: 384Mi
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8096
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            failureThreshold: 3
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8096
+            initialDelaySeconds: 60
+            periodSeconds: 15
+            failureThreshold: 3
+            timeoutSeconds: 5
+      volumes:
+        - name: config-volume
+          configMap:
+            name: master-data-service-config
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: master-data-service
+  namespace: manager
+  labels:
+    app: master-data-service
+    cluster: manager
+spec:
+  selector:
+    app: master-data-service
+  ports:
+    - name: http
+      port: 8096
+      targetPort: 8096
+      protocol: TCP
+  type: ClusterIP
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: master-data-service-hpa
+  namespace: manager
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: master-data-service
+  minReplicas: 1
+  maxReplicas: 2
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: 70
+    - type: Resource
+      resource:
+        name: memory
+        target:
+          type: Utilization
+          averageUtilization: 80

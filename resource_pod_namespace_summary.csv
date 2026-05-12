@@ -1,0 +1,6 @@
+"Namespace","TotalPods","Running","Pending","Failed","Succeeded","Unknown"
+"agent1","4","4","0","0","0","0"
+"agent2","4","4","0","0","0","0"
+"kube-system","10","10","0","0","0","0"
+"manager","9","9","0","0","0","0"
+"monitoring","5","4","1","0","0","0"

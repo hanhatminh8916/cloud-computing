@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Manager Login</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; font-family: "Segoe UI", sans-serif; background: radial-gradient(circle at top, #15301f, #0a1a13 60%); color: #eaf5ec; min-height: 100vh; display: grid; place-items: center; }
+    .card { width: min(420px, 92vw); background: rgba(12, 30, 19, 0.93); border: 1px solid #36674a; border-radius: 14px; padding: 24px; box-shadow: 0 14px 40px rgba(0,0,0,0.35); }
+    h1 { margin: 0 0 8px; font-size: 1.35rem; }
+    p { margin: 0 0 14px; color: #b8d2bf; }
+    label { display: block; margin-bottom: 10px; font-size: 0.92rem; }
+    input { width: 100%; margin-top: 6px; box-sizing: border-box; padding: 10px; border-radius: 8px; border: 1px solid #3f7d58; background: #0f2418; color: #eaf5ec; }
+    button { width: 100%; margin-top: 10px; padding: 11px; border: 0; border-radius: 8px; background: #8ef2a9; color: #063417; font-weight: 700; cursor: pointer; }
+    .muted { margin-top: 10px; font-size: 0.8rem; color: #99c6a6; }
+    .error { margin-top: 10px; min-height: 20px; color: #ffb6b6; font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <h1>Dang nhap Manager</h1>
+    <p>Chi tai khoan thuoc group MANAGER moi duoc vao dashboard nay.</p>
+    <form id="login-form">
+      <label>Username
+        <input id="username" autocomplete="username" required />
+      </label>
+      <label>Password
+        <input id="password" type="password" autocomplete="current-password" required />
+      </label>
+      <button type="submit">Dang nhap</button>
+    </form>
+    <p id="error" class="error"></p>
+    <p class="muted">Dang nhap duoc xu ly qua API gateway, ho tro ca app client Cognito co client secret.</p>
+  </main>
+
+  <script>
+    const SESSION_KEY = "kms-session-manager";
+    const REQUIRED_GROUP = "MANAGER";
+    const target = new URLSearchParams(window.location.search).get("target") || "/manager/index.html";
+
+    function decodeJwtPayload(token) {
+      const [, payload] = String(token || "").split(".");
+      if (!payload) return {};
+      const normalized = payload.replace(/-/g, "+").replace(/_/g, "/");
+      const padded = normalized.padEnd(normalized.length + ((4 - (normalized.length % 4)) % 4), "=");
+      try { return JSON.parse(atob(padded)); } catch (_) { return {}; }
+    }
+
+    function normalizeGroups(claims) {
+      const raw = claims["cognito:groups"];
+      const groups = Array.isArray(raw) ? raw : [];
+      return groups.map((group) => String(group || "").trim().toUpperCase()).filter(Boolean);
+    }
+
+    function showError(message) {
+      document.getElementById("error").textContent = message || "";
+    }
+
+    async function readJsonSafe(response) {
+      const text = await response.text();
+      if (!text) return {};
+      try {
+        return JSON.parse(text);
+      } catch (_) {
+        return { message: text };
+      }
+    }
+
+    async function loadConfig() {
+      const response = await fetch("/api/auth/config");
+      if (!response.ok) throw new Error("Khong lay duoc cau hinh SSO");
+      return response.json();
+    }
+
+    async function login(username, password) {
+      const response = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          username,
+          password,
+        }),
+      });
+
+      const payload = await readJsonSafe(response);
+      if (!response.ok) {
+        throw new Error(payload.message || "Dang nhap that bai");
+      }
+
+      return payload;
+    }
+
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+      event.preventDefault();
+      showError("");
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+
+      try {
+        const config = await loadConfig();
+        if (!config.ssoEnabled) {
+          window.location.href = target;
+          return;
+        }
+        const auth = await login(username, password);
+        const expiresIn = Number(auth.expiresIn || 3600);
+        const idToken = auth.idToken || "";
+        const claims = decodeJwtPayload(idToken || auth.accessToken);
+        const groups = normalizeGroups(claims);
+        if (!groups.includes(REQUIRED_GROUP)) {
+          throw new Error("Tai khoan khong thuoc group MANAGER");
+        }
+
+        localStorage.setItem(SESSION_KEY, JSON.stringify({
+          accessToken: auth.accessToken,
+          idToken,
+          refreshToken: auth.refreshToken,
+          username: auth.username || username,
+          expiresAt: Date.now() + expiresIn * 1000,
+        }));
+        window.location.href = target;
+      } catch (error) {
+        showError(error.message || "Dang nhap that bai");
+      }
+    });
+  </script>
+</body>
+</html>

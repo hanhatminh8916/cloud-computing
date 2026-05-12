@@ -1,0 +1,9 @@
+{
+  "Workloads": 24,
+  "DesiredReplicas": 24.0,
+  "ReadyReplicas": 21.0,
+  "CpuReqTotal_m": 2850.0,
+  "MemReqTotal_Mi": 4614.0,
+  "CpuLimTotal_m": 9800.0,
+  "MemLimTotal_Mi": 10154.0
+}

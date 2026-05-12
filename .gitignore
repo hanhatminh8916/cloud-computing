@@ -1,0 +1,39 @@
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# Python virtual environment
+.venv/
+
+# Build outputs
+target/
+build/
+*.jar
+*.war
+
+# Logs
+*.log
+build-logs/
+
+# Temporary files
+*.tmp
+.tmp_*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker
+*.tar
+
+# Kubernetes secrets (actual values)
+k8s/**/secret.yaml
+
+# Node modules (if any web frontend)
+node_modules/
+dist/
+
+# Environment files
+.env
+.env.local
